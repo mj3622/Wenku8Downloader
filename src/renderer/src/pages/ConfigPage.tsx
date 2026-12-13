@@ -287,7 +287,7 @@ const COOKIE_STATE_CONFIG = {
   idle: {
     dot: 'bg-apple-tertiary',
     text: 'text-apple-secondary',
-    label: '未获取',
+    label: '未登录',
     showSpinner: false,
   },
   loading: {
@@ -305,7 +305,7 @@ const COOKIE_STATE_CONFIG = {
   error: {
     dot: 'bg-red-500',
     text: 'text-red-500',
-    label: '获取失败',
+    label: '登录未完成',
     showSpinner: false,
   },
 } as const
@@ -452,7 +452,7 @@ function LoginTab() {
         setCookieResult(
           generation,
           'error',
-          '登录可能已完成，但无法读取最新状态，请重试',
+          '暂时无法读取登录状态，请点击「刷新状态」重试',
         )
         return
       }
@@ -460,7 +460,7 @@ function LoginTab() {
       if (!isCurrentAccountOperation(generation)) return
       if (!refreshedSnapshot.account.hasCookies) {
         const feedback = getUserFeedback(
-          new Error('登录完成后未检测到有效登录状态，请重试'),
+          new Error('未检测到有效登录状态，请点击「刷新状态」重新登录'),
           'login',
         )
         if (isCurrentAccountOperation(generation)) {

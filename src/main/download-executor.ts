@@ -120,7 +120,7 @@ export function toSafeDownloadErrorMessage(error: unknown): string {
   if (
     /(?:\bHTTP\s*403\b|访问被拒绝|cookie.{0,20}(?:过期|失效)|登录状态.{0,12}(?:过期|失效))/i.test(message)
   ) {
-    return '请前往配置页重新登录，然后再试一次。'
+    return '请在「配置」中点击「刷新状态」，登录后再试。'
   }
   if (/(?:\bHTTP\s*429\b|too many requests|(?:请求|操作).{0,8}(?:过于频繁|太频繁))/i.test(message)) {
     return '请稍等一会儿再试。'

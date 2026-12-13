@@ -405,7 +405,7 @@ describe('safe download messages', () => {
 
   it('maps known domain failures without retaining raw technical details', () => {
     expect(toSafeDownloadErrorMessage(new Error('HTTP 403 Cookie expired')))
-      .toBe('请前往配置页重新登录，然后再试一次。')
+      .toBe('请在「配置」中点击「刷新状态」，登录后再试。')
     expect(toSafeDownloadErrorMessage(new Error('ENOSPC: /secret/path')))
       .toBe('请清理磁盘空间或更换下载目录后重试。')
   })

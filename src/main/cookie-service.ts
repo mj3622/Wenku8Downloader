@@ -1,4 +1,4 @@
-import type { CrawlerConfig, WebCrawler } from './crawler'
+import type { CrawlerConfig, LoginPrompt, WebCrawler } from './crawler'
 import { hasAuthenticatedCookies, type CookieSnapshot } from './config/secret-types'
 
 export type CookieProgress = {
@@ -17,14 +17,16 @@ export class CookieService {
   ) {}
 
   /**
-   * 使用共享 Wenku8 会话登录；遇到 Cloudflare 验证时由 crawler 打开验证窗口。
+   * 复用文库会话，遇到图形验证码时由用户在官网表单完成登录。
    */
   async acquire(onProgress?: (p: CookieProgress) => void): Promise<CookieResult> {
     onProgress?.({ step: 'login', message: '正在登录...' })
-    const loginCookies = await this.login(() => {
+    const loginCookies = await this.login((step) => {
       onProgress?.({
         step: 'login',
-        message: 'Cloudflare 可能连续显示多轮验证，请按页面提示逐步完成；全部完成后会自动登录',
+        message: step === 'captcha'
+          ? '请在文库窗口输入图形验证码并登录'
+          : '请按文库窗口提示完成验证',
       })
     })
     if (!hasAuthenticatedCookies(loginCookies)) {
@@ -36,7 +38,7 @@ export class CookieService {
   }
 
   private async login(
-    onCloudflareChallenge?: () => void,
+    onCloudflareChallenge?: LoginPrompt,
   ): Promise<Omit<CookieSnapshot, 'cf_clearance'>> {
     const { username, password } = this.config.getCredentials()
 

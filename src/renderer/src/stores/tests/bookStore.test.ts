@@ -34,7 +34,7 @@ describe('bookStore', () => {
 
     await useBookStore.getState().fetchBook('3057')
 
-    expect(useBookStore.getState().error).toBe('请前往配置页重新登录，然后再试一次。')
+    expect(useBookStore.getState().error).toBe('请在「配置」中点击「刷新状态」，登录后再试。')
     expect(useToastStore.getState().items[0]?.title).toBe('登录状态已失效')
   })
 

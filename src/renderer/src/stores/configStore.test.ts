@@ -231,7 +231,7 @@ describe('configStore', () => {
     expect(useConfigStore.getState()).toMatchObject({
       snapshot: committed,
       loadState: 'ready',
-      error: '账号已保存，但登录状态没有更新，请点击“刷新登录状态”重试。',
+      error: '账号已保存，但登录状态没有更新，请点击「刷新状态」重试。',
     })
   })
 
