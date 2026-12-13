@@ -4,7 +4,16 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: {},
-  preload: {},
+  preload: {
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, '../src/preload/index.ts'),
+          'wenku-login': resolve(__dirname, '../src/preload/wenku-login.ts'),
+        },
+      },
+    },
+  },
   renderer: {
     css: {
       postcss: resolve(__dirname),

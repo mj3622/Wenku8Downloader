@@ -19,6 +19,7 @@ function createHarness(timeoutMs = 1_000) {
   const window = {
     webContents: {
       setWindowOpenHandler: vi.fn(),
+      isLoadingMainFrame: vi.fn(() => false),
       executeJavaScript: vi.fn(async (_code: string) => true),
       on: webContentsEvents.on.bind(webContentsEvents),
       removeListener: webContentsEvents.removeListener.bind(webContentsEvents),
@@ -117,7 +118,7 @@ describe('ElectronCloudflareChallengeSolver', () => {
     const harness = createHarness(10)
 
     await expect(harness.solver.solve()).rejects.toThrow(
-      '网站安全验证暂时无法完成，请更换网络线路或稍后重试',
+      '等待文库安全验证超时，请稍后点击「刷新状态」重试',
     )
     expect(harness.window.close).toHaveBeenCalledTimes(1)
   })

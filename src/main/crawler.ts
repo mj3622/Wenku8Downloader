@@ -19,6 +19,7 @@ import { sanitizeLogText } from './logging/redaction'
 import type { CloudflareChallengeSolver } from './cloudflare-challenge'
 import {
   WENKU_BASE_URL,
+  WENKU_LOGIN_URL,
   wenkuRequestCredentials,
 } from './wenku-network'
 
@@ -33,6 +34,8 @@ const COMMON_HEADERS: Record<string, string> = {
 const BASE_URL = WENKU_BASE_URL
 const REQUEST_TIMEOUT_MS = 30_000
 const LOGIN_COOKIE_NAMES = ['PHPSESSID', 'jieqiUserInfo', 'jieqiVisitInfo'] as const
+type LoginPreparation = 'automatic' | 'verified' | 'authenticated'
+export type LoginPrompt = (step?: 'captcha') => void
 export interface CrawlerConfig {
   getCredentialRevision(): number
   getCredentials(): Readonly<Credentials>
@@ -105,7 +108,7 @@ export class CloudflareChallengeResponseError extends Error {
   readonly status: number
 
   constructor(status: number) {
-    super('网站要求完成安全验证，请前往配置页手动刷新登录状态')
+    super('网站要求完成安全验证，请在「配置」中点击「刷新状态」，按文库窗口提示操作')
     this.name = 'CloudflareChallengeResponseError'
     this.status = status
   }
@@ -243,8 +246,9 @@ export class WebCrawler {
           value,
           domain: '.wenku8.net',
           path: '/',
+          // Chromium 拒绝用非 HttpOnly Cookie 覆盖验证窗口写入的 HttpOnly Cookie。
           ...(name === 'cf_clearance'
-            ? { secure: true, sameSite: 'no_restriction' as const }
+            ? { secure: true, httpOnly: true, sameSite: 'no_restriction' as const }
             : {}),
         })
       }
@@ -270,9 +274,6 @@ export class WebCrawler {
           })
         }
       }
-      // Cloudflare may issue a partitioned cookie in the verification window.
-      // Mirror the value as a first-party session cookie for main-process requests.
-      await this.injectCookies()
     } catch (error) {
       logger.warn('network.cloudflare-cookie.read-failed', '安全验证状态暂时无法读取', {
         error: sanitizeLogText(errorMessage(error)),
@@ -280,25 +281,32 @@ export class WebCrawler {
     }
   }
 
-  private async solveCloudflareChallenge(onChallenge?: () => void): Promise<void> {
+  private async openLoginWindow(onChallenge?: LoginPrompt): Promise<LoginPreparation> {
     if (!this.cloudflareChallenge) throw new CloudflareChallengeResponseError(403)
     onChallenge?.()
-    logger.info('network.cloudflare-challenge.started', '开始 Wenku8 安全验证')
+    logger.info('network.login-window.started', '打开文库登录窗口')
     try {
-      await this.cloudflareChallenge.solve()
+      const result = await this.cloudflareChallenge.solve(() => onChallenge?.('captcha'))
+      if (result === 'authenticated') {
+        logger.info('network.login-window.completed', '文库网页登录完成')
+        return result
+      }
       await this.persistClearanceFromSession()
       logger.info('network.cloudflare-challenge.completed', 'Wenku8 安全验证完成')
+      return 'verified'
     } catch (error) {
-      logger.error('network.cloudflare-challenge.failed', 'Wenku8 安全验证失败', error)
+      logger.error('network.login-window.failed', '文库窗口登录未完成', error)
+      // 取消网页登录时，恢复进入登录页之前的账号会话。
+      await this.syncCookies()
       throw error
     }
   }
 
-  private async preflightCloudflareChallenge(onChallenge?: () => void): Promise<boolean> {
-    if (!this.cloudflareChallenge) return false
+  private async prepareLogin(onChallenge?: LoginPrompt): Promise<LoginPreparation> {
+    if (!this.cloudflareChallenge) return 'automatic'
     let response: Response
     try {
-      response = await this.networkSession.fetch(`${BASE_URL}/index.php`, {
+      response = await this.networkSession.fetch(WENKU_LOGIN_URL, {
         method: 'GET',
         headers: COMMON_HEADERS,
         credentials: 'include',
@@ -306,16 +314,20 @@ export class WebCrawler {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
     } catch (error) {
-      logger.debug('network.cloudflare-preflight.skipped', '安全验证预检未完成，继续尝试登录', {
+      logger.debug('network.cloudflare-preflight.skipped', '登录页预检未完成，打开网页登录', {
         error: sanitizeLogText(errorMessage(error)),
       })
-      return false
+      return this.openLoginWindow(onChallenge)
     }
-    const isChallenge = isCloudflareChallengeResponse(response)
-    await discardResponseBody(response)
-    if (!isChallenge) return false
-    await this.solveCloudflareChallenge(onChallenge)
-    return true
+    if (!response.ok || isCloudflareChallengeResponse(response)) {
+      await discardResponseBody(response)
+      return this.openLoginWindow(onChallenge)
+    }
+    if (response.body) {
+      const $ = cheerio.load(iconv.decode(Buffer.from(await response.arrayBuffer()), 'gbk'))
+      if ($('form input[name="checkcode"]:enabled').length) return this.openLoginWindow(onChallenge)
+    }
+    return 'automatic'
   }
 
   async fetch(
@@ -489,14 +501,13 @@ export class WebCrawler {
     throw finalError
   }
 
-  async getCookie(onCloudflareChallenge?: () => void): Promise<void> {
+  async getCookie(onCloudflareChallenge?: LoginPrompt): Promise<void> {
     const credentialRevision = this.config.getCredentialRevision()
     const { username, password } = this.config.getCredentials()
     const startedAt = performance.now()
     const maxRetries = 3
     let lastStatus: number | undefined
     let lastError: Error | null = null
-    let challengeAttempted = false
     logger.info('login.started', '开始刷新登录 Cookie', { maxAttempts: maxRetries })
 
     if (!username || !password) {
@@ -508,8 +519,12 @@ export class WebCrawler {
       throw error
     }
 
-    const loginUrl = `${BASE_URL}/login.php?do=submit&jumpurl=http%3A%2F%2Fwww.wenku8.net%2Findex.php`
-    challengeAttempted = await this.preflightCloudflareChallenge(onCloudflareChallenge)
+    const loginUrl = `${WENKU_LOGIN_URL}?do=submit&jumpurl=${encodeURIComponent(`${BASE_URL}/index.php`)}`
+    // 在打开登录页之前清理旧账号，保留本次预检和人工验证建立的 PHP 会话。
+    for (const name of LOGIN_COOKIE_NAMES) {
+      await this.networkSession.cookies.remove(BASE_URL, name)
+    }
+    let preparation = await this.prepareLogin(onCloudflareChallenge)
     await this.rejectIfCredentialsChanged(credentialRevision)
 
     let attempt = 0
@@ -518,41 +533,40 @@ export class WebCrawler {
         await this.rejectIfCredentialsChanged(credentialRevision)
       }
       try {
-        for (const name of LOGIN_COOKIE_NAMES) {
-          await this.networkSession.cookies.remove(BASE_URL, name)
-        }
+        if (preparation !== 'authenticated') {
+          const body = new URLSearchParams({
+            username,
+            password,
+            usecookie: '315360000',
+            action: 'login',
+            submit: '',
+          })
 
-        const body = new URLSearchParams({
-          username,
-          password,
-          usecookie: '315360000',
-          action: 'login',
-          submit: '',
-        })
+          const resp = await this.networkSession.fetch(loginUrl, {
+            method: 'POST',
+            headers: {
+              ...COMMON_HEADERS,
+              'Referer': WENKU_LOGIN_URL,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: body.toString(),
+            credentials: 'include',
+            redirect: 'follow',
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          })
+          lastStatus = resp.status
 
-        const resp = await this.networkSession.fetch(loginUrl, {
-          method: 'POST',
-          headers: {
-            ...COMMON_HEADERS,
-            'Referer': `${BASE_URL}/login.php`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: body.toString(),
-          credentials: 'include',
-          redirect: 'follow',
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        })
-        lastStatus = resp.status
+          await this.rejectIfCredentialsChanged(credentialRevision)
 
-        await this.rejectIfCredentialsChanged(credentialRevision)
-
-        if (isCloudflareChallengeResponse(resp)) {
+          if (isCloudflareChallengeResponse(resp)) {
+            await discardResponseBody(resp)
+            throw new CloudflareChallengeResponseError(resp.status)
+          }
+          if (!resp.ok) throw new HttpStatusError(resp.status)
           await discardResponseBody(resp)
-          throw new CloudflareChallengeResponseError(resp.status)
         }
-        if (!resp.ok) throw new HttpStatusError(resp.status)
 
-        // Extract cookies from response
+        // 网页已完成登录时直接读取共享会话，不能再次向网站提交账号密码。
         const cookies = await this.networkSession.cookies.get({ url: BASE_URL })
         await this.rejectIfCredentialsChanged(credentialRevision)
         const cookieMap: Record<string, string> = {}
@@ -567,11 +581,13 @@ export class WebCrawler {
           cf_clearance: cookieMap.cf_clearance ?? this.config.getCookies().cf_clearance,
         }
         if (!hasAuthenticatedCookies(loginCookies)) {
-          throw new Error('登录后未检测到有效登录状态，请检查账号和密码')
+          throw new Error('未检测到有效登录状态，请在「配置」中点击「刷新状态」重试')
         }
 
         this.config.replaceCookies(loginCookies)
-        await this.syncCookies()
+        // 手动登录使用 Chromium 已建立的会话，保留站点设置的 Cookie 属性。
+        if (preparation === 'authenticated') this.cookies = this.getCookieDefaults()
+        else await this.syncCookies()
         await this.rejectIfCredentialsChanged(credentialRevision)
         logger.info('login.completed', '登录 Cookie 刷新完成', {
           attempt: attempt + 1,
@@ -591,9 +607,8 @@ export class WebCrawler {
         lastError = cause
         const message = cause.message
         if (cause instanceof CloudflareChallengeResponseError) {
-          if (challengeAttempted || !this.cloudflareChallenge) throw cause
-          challengeAttempted = true
-          await this.solveCloudflareChallenge(onCloudflareChallenge)
+          if (preparation !== 'automatic' || !this.cloudflareChallenge) throw cause
+          preparation = await this.openLoginWindow(onCloudflareChallenge)
           await this.rejectIfCredentialsChanged(credentialRevision)
           continue
         }

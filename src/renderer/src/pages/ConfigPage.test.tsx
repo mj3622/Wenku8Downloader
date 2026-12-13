@@ -326,7 +326,7 @@ describe('ConfigPage', () => {
     await click(button('刷新状态'))
 
     expect(mocks.autoGetCookie).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain('获取失败')
+    expect(container.textContent).toContain('登录未完成')
     expect(container.textContent).not.toContain('上次刷新')
     expect(useToastStore.getState().items).toEqual(expect.arrayContaining([
       expect.objectContaining({ tone: 'error', title: '登录失败' }),
@@ -376,7 +376,7 @@ describe('ConfigPage', () => {
       await flush()
     })
 
-    expect(container.textContent).toContain('未获取')
+    expect(container.textContent).toContain('未登录')
     expect(container.textContent).not.toContain('已就绪')
     expect(useLoginOperationStore.getState()).toMatchObject({
       kind: 'idle',
@@ -402,7 +402,7 @@ describe('ConfigPage', () => {
       await flush()
     })
 
-    expect(container.textContent).toContain('未获取')
+    expect(container.textContent).toContain('未登录')
     expect(container.textContent).not.toContain('已就绪')
     expect(useLoginOperationStore.getState()).toMatchObject({
       kind: 'idle',
@@ -435,7 +435,7 @@ describe('ConfigPage', () => {
       kind: 'idle',
       cookieState: 'error',
     })
-    expect(container.textContent).toContain('获取失败')
+    expect(container.textContent).toContain('登录未完成')
     expect(useToastStore.getState().items).toEqual(expect.arrayContaining([
       expect.objectContaining({ tone: 'error', title: '登录失败' }),
     ]))
@@ -471,8 +471,8 @@ describe('ConfigPage', () => {
       await flush()
     })
 
-    expect(container.textContent).toContain('未获取')
-    expect(container.textContent).not.toContain('获取失败')
+    expect(container.textContent).toContain('未登录')
+    expect(container.textContent).not.toContain('登录未完成')
     expect(useToastStore.getState().items).toEqual(expect.arrayContaining([
       expect.objectContaining({ tone: 'success', title: '登录信息已清除' }),
     ]))
@@ -604,12 +604,12 @@ describe('ConfigPage', () => {
       onProgress?.({
         operationId,
         step: 'login',
-        message: 'Cloudflare 可能连续显示多轮验证，请按页面提示逐步完成；全部完成后会自动登录',
+        message: '请在文库窗口输入图形验证码并登录',
       })
       await flush()
     })
     expect(container.textContent).toContain(
-      'Cloudflare 可能连续显示多轮验证，请按页面提示逐步完成；全部完成后会自动登录',
+      '请在文库窗口输入图形验证码并登录',
     )
 
     await act(async () => {

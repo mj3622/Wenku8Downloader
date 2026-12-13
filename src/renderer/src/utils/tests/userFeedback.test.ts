@@ -26,7 +26,7 @@ describe('userFeedback', () => {
 
     expect(feedback).toEqual({
       title: '登录状态已失效',
-      message: '请前往配置页重新登录，然后再试一次。',
+      message: '请在「配置」中点击「刷新状态」，登录后再试。',
       action: { label: '前往配置', href: '#/config' },
     })
     for (const text of forbidden) {
@@ -147,7 +147,7 @@ describe('userFeedback', () => {
       raw: "Error invoking remote method 'config:update-credentials': Error: 账号设置已保存，但登录状态同步失败，请重新登录",
       context: 'account-save' as const,
       title: '账号已保存，但登录未完成',
-      message: '账号已保存，但登录状态没有更新，请点击“刷新登录状态”重试。',
+      message: '账号已保存，但登录状态没有更新，请点击「刷新状态」重试。',
     },
     {
       raw: "Error invoking remote method 'config:reset-corrupt': Error: 配置已重置，但登录状态同步失败，请重启应用",

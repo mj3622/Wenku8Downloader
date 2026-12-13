@@ -78,7 +78,7 @@ const FALLBACKS: Record<FeedbackContext, UserFeedback> = {
   },
   login: {
     title: '登录失败',
-    message: '未能更新登录状态，请检查账号和网络后重试。',
+    message: '请点击「刷新状态」重试。若弹出文库登录页，请输入图形验证码并登录。',
   },
   'config-reset': {
     title: '配置处理失败',
@@ -148,7 +148,7 @@ function unwrapElectronRemoteMessage(message: string): string {
     '',
   )
   if (unwrapped === message) return message
-  return unwrapped.replace(/^(?:Error\s*:\s*)+/i, '').trim()
+  return unwrapped.replace(/^(?:(?:Error|CloudflareChallengeResponseError)\s*:\s*)+/i, '').trim()
 }
 
 function isSafeBusinessMessage(message: string): boolean {
@@ -194,7 +194,7 @@ export function getUserFeedback(
   ) {
     return {
       title: '登录状态已失效',
-      message: '请前往配置页重新登录，然后再试一次。',
+      message: '请在「配置」中点击「刷新状态」，登录后再试。',
       action: { label: '前往配置', href: '#/config' },
     }
   }
@@ -242,7 +242,7 @@ export function getUserFeedback(
   if (/账号设置已保存，但登录状态同步失败/.test(businessMessage)) {
     return {
       title: '账号已保存，但登录未完成',
-      message: '账号已保存，但登录状态没有更新，请点击“刷新登录状态”重试。',
+      message: '账号已保存，但登录状态没有更新，请点击「刷新状态」重试。',
     }
   }
 

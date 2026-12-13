@@ -247,7 +247,7 @@ export function validateOptionalTaskId(value: unknown): string | undefined {
 
 export function validateLoginOperationId(value: unknown): string {
   if (typeof value !== 'string' || !/^login-\d{1,16}-\d{1,10}$/.test(value)) {
-    throw new Error('登录请求已失效，请重新刷新登录状态')
+    throw new Error('登录请求已失效，请点击「刷新状态」重试')
   }
   return value
 }
