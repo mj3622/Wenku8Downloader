@@ -19,7 +19,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A release merge reaches master before its installers are available.
+  check-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.release.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release.json
+          node --input-type=module <<'NODE' >> "$GITHUB_OUTPUT"
+          import { readFileSync } from 'node:fs'
+          import { createDownloadLinks } from './website/download-links.js'
+          const { version } = JSON.parse(readFileSync('package.json'))
+          const { tag_name, assets } = JSON.parse(readFileSync('release.json'))
+          const { macArm64, macX64, windowsX64 } = createDownloadLinks(version)
+          const ready = tag_name === 'v' + version && [macArm64, macX64, windowsX64].every(url =>
+            assets.some(asset => asset.state === 'uploaded' && asset.browser_download_url === url))
+          console.log('ready=' + ready)
+          NODE
+
   deploy:
+    needs: check-release
+    if: needs.check-release.outputs.ready == 'true'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

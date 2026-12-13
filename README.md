@@ -132,6 +132,14 @@ npm run typecheck
 npm run build
 ```
 
+### 自动构建与发布
+
+在 GitHub Actions 中选择 [Build and release desktop app](https://github.com/mj3622/Wenku8Downloader/actions/workflows/release.yml)，点击「Run workflow」并选择 `dev`。验证通过后，可在该次运行的 Artifacts 中下载 Windows 便携包和两份 macOS 镜像。手动运行不会发布版本或更新官网。
+
+正式发布时，先将版本更新合入 `master`，再为 `master` 最新提交推送与根目录 `package.json` 版本一致的 `v主版本.次版本.修订号` 标签。工作流会检查三个安装包的 SHA-256，发布 GitHub Release，再更新官网下载链接。
+
+构建或上传失败时，在原运行记录中重跑失败的任务。工作流会继续使用同一版本的发布草稿，已正式发布的附件会保留。
+
 ## 📄 开源许可
 
 本项目基于 MIT License 开源，详情请查看 [LICENSE](LICENSE) 文件

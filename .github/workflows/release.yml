@@ -1,0 +1,160 @@
+name: Build and release desktop app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Check stable version and tag
+        shell: bash
+        run: |
+          version=$(node --input-type=module -e "
+            import { parseRootPackageVersion } from './website/build-version.js'
+            import pkg from './package.json' with { type: 'json' }
+            console.log(parseRootPackageVersion(pkg))
+          ")
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected tag v$version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install locked dependencies
+        shell: bash
+        run: |
+          # Hosted runners use npm directly, retaining the locked versions and integrity hashes.
+          node -e "
+            const fs = require('node:fs'), file = 'package-lock.json'
+            fs.writeFileSync(file, fs.readFileSync(file, 'utf8')
+              .replaceAll('https://mirrors.huaweicloud.com/repository/npm/', 'https://registry.npmjs.org/')
+              .replaceAll('https://registry.npmmirror.com/', 'https://registry.npmjs.org/'))
+          "
+          npm ci --no-audit --no-fund
+          git restore package-lock.json
+
+      - name: Run project checks
+        if: runner.os == 'macOS'
+        run: |
+          npm test
+          npm run test:integration
+          npm run lint
+          npm run typecheck
+          npm --prefix website test
+          npm --prefix website run build
+
+      - name: Package and verify both macOS images
+        if: runner.os == 'macOS'
+        run: |
+          npm run dist:mac -- --publish never
+          for arch in arm64 x64; do
+            file="release/Wenku8Downloader-$VERSION-macOS-$arch.dmg"
+            hdiutil verify "$file"
+            hdiutil attach -readonly -nobrowse -mountpoint "$RUNNER_TEMP/image" "$file"
+            app="$RUNNER_TEMP/image/轻小说文库下载器.app/Contents"
+            test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
+            exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
+            cpu=arm64
+            if [ "$arch" = x64 ]; then cpu=x86_64; fi
+            lipo "$app/MacOS/$exe" -verify_arch "$cpu"
+            hdiutil detach "$RUNNER_TEMP/image"
+          done
+
+      - name: Package and verify Windows portable app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npm.cmd run dist:win -- --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $file = Get-Item "release/Wenku8Downloader-$env:VERSION-Windows-x64.exe"
+          if ($file.VersionInfo.ProductVersion -ne $env:VERSION) { throw 'Unexpected portable app version' }
+          node.exe -e "
+            const asar = require('@electron/asar')
+            const archive = 'release/win-unpacked/resources/app.asar'
+            const preload = require('node:path').join('out', 'preload', 'wenku-login.js')
+            if (!asar.extractFile(archive, preload).length) throw Error('Missing login preload')
+          "
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            release/Wenku8Downloader-*.dmg
+            release/Wenku8Downloader-*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+
+      - name: Publish verified assets from master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if [[ "$(gh api "repos/$GH_REPO/commits/master" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag must point to the current master commit"
+            exit 1
+          fi
+          files=(Wenku8Downloader-"${tag#v}"-{Windows-x64.exe,macOS-arm64.dmg,macOS-x64.dmg})
+          for file in "${files[@]}"; do test -s "$file"; done
+
+          # A failed upload leaves a draft. Never replace assets on a published release.
+          if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes
+            draft=true
+          fi
+          if [[ "$draft" == true ]]; then
+            gh release upload "$tag" "${files[@]}" --clobber
+            id=$(gh release view "$tag" --json databaseId --jq .databaseId)
+            gh api "repos/$GH_REPO/releases/$id/assets" > assets.json
+            for file in "${files[@]}"; do
+              digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+              jq -e --arg name "$file" --arg digest "$digest" \
+                'any(.[]; .name == $name and .state == "uploaded" and .digest == $digest)' assets.json
+            done
+            gh release edit "$tag" --draft=false --latest
+          fi
+
+      - name: Deploy download links from master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run deploy-website.yml --ref master
