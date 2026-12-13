@@ -246,7 +246,7 @@ describe('WebCrawler.fetch logging', () => {
     const crawler = new WebCrawler(createConfig(), {}, { solve: solveChallenge })
 
     await expect(crawler.fetch('https://www.wenku8.net/index.php'))
-      .rejects.toThrow('请前往配置页手动刷新登录状态')
+      .rejects.toThrow('请在「配置」中点击「刷新状态」')
 
     expect(solveChallenge).not.toHaveBeenCalled()
     expect(mocks.fetch).toHaveBeenCalledTimes(1)
@@ -594,7 +594,7 @@ describe('WebCrawler.getImageContent response reporting', () => {
     const crawler = new WebCrawler(createConfig(), {}, { solve: solveChallenge })
 
     await expect(crawler.getImageContent('https://www.wenku8.net/image.jpg'))
-      .rejects.toThrow('请前往配置页手动刷新登录状态')
+      .rejects.toThrow('请在「配置」中点击「刷新状态」')
 
     expect(solveChallenge).not.toHaveBeenCalled()
     expect(mocks.fetch).toHaveBeenCalledTimes(1)

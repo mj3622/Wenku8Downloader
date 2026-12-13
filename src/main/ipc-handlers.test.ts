@@ -849,14 +849,14 @@ describe('registerIpcHandlers application operations', () => {
 
   it('preserves a safe Cloudflare verification error for the renderer', async () => {
     mocks.acquireCookie.mockRejectedValueOnce(
-      new Error('安全验证未完成，请重新刷新登录状态'),
+      new Error('安全验证未完成，请点击「刷新状态」重试'),
     )
 
     await expect(invoke(
       'cookie:auto',
       { sender: { send: vi.fn() } },
       { operationId: 'login-123-2' },
-    )).rejects.toThrow('安全验证未完成，请重新刷新登录状态')
+    )).rejects.toThrow('安全验证未完成，请点击「刷新状态」重试')
 
     expect(services.invalidateBookCache).not.toHaveBeenCalled()
   })

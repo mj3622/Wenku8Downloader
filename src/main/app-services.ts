@@ -102,6 +102,7 @@ export function createAppServices(): AppServices {
   const wenkuSession = session.fromPartition('wenku8')
   const cloudflareChallenge = new ElectronCloudflareChallengeSolver({
     networkSession: wenkuSession,
+    getCredentials: () => config.getCredentials(),
   })
   const createControlFactory = (
     priority: WenkuRequestPriority,

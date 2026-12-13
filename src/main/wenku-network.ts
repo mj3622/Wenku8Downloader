@@ -1,4 +1,4 @@
-export const WENKU_BASE_URL = 'https://www.wenku8.net'
+export { WENKU_BASE_URL, WENKU_LOGIN_URL } from '../shared/wenku-login'
 
 export function wenkuRequestCredentials(rawUrl: string): 'include' | 'omit' {
   try {

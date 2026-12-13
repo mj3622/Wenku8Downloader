@@ -49,7 +49,7 @@ describe('searchStore', () => {
 
     expect(useSearchStore.getState()).toMatchObject({
       loading: false,
-      error: '请前往配置页重新登录，然后再试一次。',
+      error: '请在「配置」中点击「刷新状态」，登录后再试。',
       hasSearched: true,
     })
     expect(JSON.stringify(useSearchStore.getState())).not.toContain('HTTP 403')
